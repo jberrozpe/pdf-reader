@@ -1,0 +1,43 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 5 0 R /Resources << /Font << /F1 7 0 R >> >> >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 6 0 R /Resources << /Font << /F1 7 0 R >> >> >>
+endobj
+5 0 obj
+<< /Length 201 >>
+stream
+BT /F1 26 Tf 60 740 Td (Lector PDF en Android) Tj 0 -44 Td /F1 16 Tf (Pagina 1 de 2 - Renderizado nativo con PDFium ARM64) Tj 0 -34 Td (Usa los botones superiores para pasar pagina y hacer zoom.) Tj ET
+endstream
+endobj
+6 0 obj
+<< /Length 119 >>
+stream
+BT /F1 26 Tf 60 740 Td (Pagina 2 de 2) Tj 0 -44 Td /F1 16 Tf (Soporte simultaneo para PDF y EPUB en un solo APK.) Tj ET
+endstream
+endobj
+7 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000121 00000 n 
+0000000247 00000 n 
+0000000373 00000 n 
+0000000625 00000 n 
+0000000795 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+865
+%%EOF
