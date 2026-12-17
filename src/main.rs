@@ -1,6 +1,9 @@
 #![windows_subsystem = "windows"]
 
+mod epub_reader;
+
 use eframe::egui;
+use epub_reader::{EpubBlock, EpubBook};
 use pdfium_render::prelude::*;
 use std::path::PathBuf;
 
@@ -14,13 +17,13 @@ fn main() -> eframe::Result<()> {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([900.0, 1000.0])
             .with_decorations(false)
-            .with_title("Lector PDF Rápido")
+            .with_title("Lector PDF y EPUB Rápido")
             .with_icon(load_app_icon()),
         ..Default::default()
     };
 
     eframe::run_native(
-        "Lector PDF Rápido",
+        "Lector PDF y EPUB Rápido",
         options,
         Box::new(|_cc| Ok(Box::new(PdfReaderApp::new()))),
     )
@@ -70,11 +73,17 @@ struct PdfReaderApp {
     page_count: u16,
     zoom: f32,
     fit_width: bool,
-    show_menu: bool,
-    is_fullscreen: bool,
     last_viewport_width: f32,
     page_texture: Option<egui::TextureHandle>,
     needs_render: bool,
+
+    epub_book: Option<EpubBook>,
+    current_chapter: usize,
+    epub_font_size: f32,
+    epub_night_mode: bool,
+
+    show_menu: bool,
+    is_fullscreen: bool,
     error_msg: Option<String>,
 }
 
@@ -92,19 +101,55 @@ impl PdfReaderApp {
             page_count: 0,
             zoom: 1.0,
             fit_width: true,
-            show_menu: false,
-            is_fullscreen: false,
             last_viewport_width: 0.0,
             page_texture: None,
             needs_render: false,
+
+            epub_book: None,
+            current_chapter: 0,
+            epub_font_size: 19.0,
+            epub_night_mode: true,
+
+            show_menu: false,
+            is_fullscreen: false,
             error_msg,
         };
 
         if let Some(arg_path) = std::env::args().nth(1) {
-            app.open_pdf(PathBuf::from(arg_path));
+            app.open_file(PathBuf::from(arg_path));
         }
 
         app
+    }
+
+    fn open_file(&mut self, path: PathBuf) {
+        let is_epub = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.eq_ignore_ascii_case("epub"))
+            .unwrap_or(false);
+
+        if is_epub {
+            self.open_epub(path);
+        } else {
+            self.open_pdf(path);
+        }
+    }
+
+    fn open_epub(&mut self, path: PathBuf) {
+        match EpubBook::load(&path) {
+            Ok(book) => {
+                self.doc = None;
+                self.page_texture = None;
+                self.page_count = 0;
+                self.epub_book = Some(book);
+                self.current_chapter = 0;
+                self.error_msg = None;
+            }
+            Err(e) => {
+                self.error_msg = Some(e);
+            }
+        }
     }
 
     fn open_pdf(&mut self, path: PathBuf) {
@@ -115,6 +160,7 @@ impl PdfReaderApp {
 
         match pdfium.load_pdf_from_file(&path, None) {
             Ok(doc) => {
+                self.epub_book = None;
                 self.page_count = doc.pages().len();
                 self.doc = Some(doc);
                 self.current_page = 0;
@@ -138,6 +184,20 @@ impl PdfReaderApp {
         if self.current_page > 0 {
             self.current_page -= 1;
             self.needs_render = true;
+        }
+    }
+
+    fn next_chapter(&mut self) {
+        if let Some(book) = &self.epub_book {
+            if self.current_chapter + 1 < book.chapters.len() {
+                self.current_chapter += 1;
+            }
+        }
+    }
+
+    fn prev_chapter(&mut self) {
+        if self.current_chapter > 0 {
+            self.current_chapter -= 1;
         }
     }
 
@@ -205,7 +265,29 @@ impl PdfReaderApp {
                 do_minimize = true;
             }
 
-            if self.doc.is_some() {
+            if self.epub_book.is_some() {
+                if i.key_pressed(egui::Key::N) {
+                    self.epub_night_mode = !self.epub_night_mode;
+                }
+                if i.key_pressed(egui::Key::PageDown) {
+                    self.next_chapter();
+                } else if i.key_pressed(egui::Key::PageUp) {
+                    self.prev_chapter();
+                }
+
+                if i.modifiers.shift {
+                    let scroll = if i.raw_scroll_delta.y.abs() > i.raw_scroll_delta.x.abs() {
+                        i.raw_scroll_delta.y
+                    } else {
+                        i.raw_scroll_delta.x
+                    };
+                    if scroll > 1.0 {
+                        self.epub_font_size = (self.epub_font_size + 1.5).min(40.0);
+                    } else if scroll < -1.0 {
+                        self.epub_font_size = (self.epub_font_size - 1.5).max(12.0);
+                    }
+                }
+            } else if self.doc.is_some() {
                 if i.key_pressed(egui::Key::ArrowDown) || i.key_pressed(egui::Key::PageDown) {
                     self.next_page();
                 } else if i.key_pressed(egui::Key::ArrowUp) || i.key_pressed(egui::Key::PageUp) {
@@ -237,7 +319,7 @@ impl PdfReaderApp {
 
             if let Some(dropped) = i.raw.dropped_files.first() {
                 if let Some(path) = &dropped.path {
-                    self.open_pdf(path.clone());
+                    self.open_file(path.clone());
                 }
             }
         });
@@ -262,18 +344,52 @@ impl eframe::App for PdfReaderApp {
         if self.show_menu {
             egui::TopBottomPanel::top("toolbar").show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    if ui.button("Abrir PDF").clicked() {
+                    if ui.button("Abrir PDF / EPUB").clicked() {
                         if let Some(path) = rfd::FileDialog::new()
-                            .add_filter("PDF", &["pdf"])
+                            .add_filter("Documentos (PDF, EPUB)", &["pdf", "epub"])
                             .pick_file()
                         {
-                            self.open_pdf(path);
+                            self.open_file(path);
                         }
                     }
 
                     ui.separator();
 
-                    if self.doc.is_some() {
+                    if let Some(book) = &self.epub_book {
+                        let total = book.chapters.len();
+                        let title = book.title.clone();
+                        ui.label(egui::RichText::new(title).strong());
+                        ui.separator();
+
+                        if ui.button("◀ Cap.").clicked() {
+                            self.prev_chapter();
+                        }
+                        ui.label(format!("Cap. {} / {}", self.current_chapter + 1, total));
+                        if ui.button("Cap. ▶").clicked() {
+                            self.next_chapter();
+                        }
+
+                        ui.separator();
+
+                        if ui.button("A-").clicked() {
+                            self.epub_font_size = (self.epub_font_size - 2.0).max(12.0);
+                        }
+                        ui.label(format!("{:.0} px", self.epub_font_size));
+                        if ui.button("A+").clicked() {
+                            self.epub_font_size = (self.epub_font_size + 2.0).min(40.0);
+                        }
+
+                        ui.separator();
+
+                        let mode_label = if self.epub_night_mode {
+                            "☀ Modo día (N)"
+                        } else {
+                            "🌙 Modo noche (N)"
+                        };
+                        if ui.button(mode_label).clicked() {
+                            self.epub_night_mode = !self.epub_night_mode;
+                        }
+                    } else if self.doc.is_some() {
                         if ui.button("◀ Anterior").clicked() {
                             self.prev_page();
                         }
@@ -317,38 +433,114 @@ impl eframe::App for PdfReaderApp {
             });
         }
 
-        let frame = egui::Frame::none().fill(egui::Color32::from_rgb(30, 30, 30));
+        let (bg, text_color, heading_color) = if self.epub_book.is_some() {
+            if self.epub_night_mode {
+                (
+                    egui::Color32::from_rgb(24, 26, 30),
+                    egui::Color32::from_rgb(220, 224, 230),
+                    egui::Color32::from_rgb(120, 215, 255),
+                )
+            } else {
+                (
+                    egui::Color32::from_rgb(247, 243, 233),
+                    egui::Color32::from_rgb(34, 34, 34),
+                    egui::Color32::from_rgb(20, 70, 120),
+                )
+            }
+        } else {
+            (
+                egui::Color32::from_rgb(30, 30, 30),
+                egui::Color32::LIGHT_GRAY,
+                egui::Color32::WHITE,
+            )
+        };
+
+        let frame = egui::Frame::none().fill(bg);
         egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
             if !self.show_menu && ui.input(|i| i.pointer.primary_pressed()) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
-            }
-
-            let available_width = ui.available_width();
-            if self.fit_width && (available_width - self.last_viewport_width).abs() > 12.0 {
-                self.last_viewport_width = available_width;
-                if self.doc.is_some() {
-                    self.needs_render = true;
-                }
-            }
-
-            if self.needs_render {
-                self.render_current_page(ctx, available_width);
             }
 
             if let Some(err) = &self.error_msg {
                 ui.colored_label(egui::Color32::RED, err);
             }
 
-            if let Some(texture) = &self.page_texture {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    ui.centered_and_justified(|ui| {
-                        ui.image(texture);
+            if let Some(book) = &self.epub_book {
+                let chapter = &book.chapters[self.current_chapter];
+                let available_w = ui.available_width();
+                let col_w = available_w.min(760.0);
+                let side_margin = ((available_w - col_w) * 0.5).max(24.0);
+
+                egui::ScrollArea::vertical()
+                    .id_salt(self.current_chapter)
+                    .show(ui, |ui| {
+                        egui::Frame::none()
+                            .inner_margin(egui::Margin {
+                                left: side_margin,
+                                right: side_margin,
+                                top: 36.0,
+                                bottom: 48.0,
+                            })
+                            .show(ui, |ui| {
+                                ui.set_width(col_w - 48.0_f32.min(col_w * 0.1));
+                                for block in &chapter.blocks {
+                                    match block {
+                                        EpubBlock::Heading1(t) => {
+                                            ui.add_space(12.0);
+                                            ui.label(
+                                                egui::RichText::new(t)
+                                                    .size(self.epub_font_size * 1.45)
+                                                    .strong()
+                                                    .color(heading_color),
+                                            );
+                                            ui.add_space(14.0);
+                                        }
+                                        EpubBlock::Heading2(t) => {
+                                            ui.add_space(10.0);
+                                            ui.label(
+                                                egui::RichText::new(t)
+                                                    .size(self.epub_font_size * 1.2)
+                                                    .strong()
+                                                    .color(heading_color),
+                                            );
+                                            ui.add_space(10.0);
+                                        }
+                                        EpubBlock::Paragraph(t) => {
+                                            ui.label(
+                                                egui::RichText::new(t)
+                                                    .size(self.epub_font_size)
+                                                    .color(text_color),
+                                            );
+                                            ui.add_space(self.epub_font_size * 0.65);
+                                        }
+                                    }
+                                }
+                            });
                     });
-                });
             } else {
-                ui.centered_and_justified(|ui| {
-                    ui.label("Arrastra un PDF aquí o pulsa Esc para abrir el menú.");
-                });
+                let available_width = ui.available_width();
+                if self.fit_width && (available_width - self.last_viewport_width).abs() > 12.0 {
+                    self.last_viewport_width = available_width;
+                    if self.doc.is_some() {
+                        self.needs_render = true;
+                    }
+                }
+
+                if self.needs_render {
+                    self.render_current_page(ctx, available_width);
+                }
+
+                if let Some(texture) = &self.page_texture {
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        ui.centered_and_justified(|ui| {
+                            ui.image(texture);
+                        });
+                    });
+                } else {
+                    ui.centered_and_justified(|ui| {
+                        ui.label("Arrastra un PDF o EPUB aquí, o pulsa Esc para abrir el menú.");
+                    });
+                }
             }
         });
     }
