@@ -4,12 +4,18 @@ use eframe::egui;
 use pdfium_render::prelude::*;
 use std::path::PathBuf;
 
+fn load_app_icon() -> egui::IconData {
+    eframe::icon_data::from_png_bytes(include_bytes!("../assets/icon.png"))
+        .expect("No se pudo cargar assets/icon.png")
+}
+
 fn main() -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([900.0, 1000.0])
             .with_decorations(false)
-            .with_title("Lector PDF Rápido"),
+            .with_title("Lector PDF Rápido")
+            .with_icon(load_app_icon()),
         ..Default::default()
     };
 
