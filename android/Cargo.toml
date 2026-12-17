@@ -1,0 +1,24 @@
+[package]
+name = "pdf-reader-android"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+eframe = { version = "0.29", default-features = false, features = ["glow", "default_fonts", "android-native-activity"] }
+epub = "2"
+android-activity = { version = "0.6", features = ["native-activity"] }
+winit = { version = "0.30", features = ["android-native-activity"] }
+
+[package.metadata.android]
+package = "com.pdfreader.app"
+label = "Lector PDF y EPUB"
+icon = "@mipmap/ic_launcher"
+resources = "res"
+build_targets = ["aarch64-linux-android"]
+
+[package.metadata.android.sdk]
+min_sdk_version = 24
+target_sdk_version = 32
